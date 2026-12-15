@@ -1,6 +1,6 @@
 # Ruinas: Distrito 7
 
-Shooter táctico de extracción en primera persona que corre en el navegador. Entras en una ciudad en ruinas, registras cajas y cuerpos, te enfrentas a bots y a otros jugadores, y sales por la zona de extracción con lo que puedas cargar. Cada kilo cuenta: el peso afecta a la inercia, la resistencia y la velocidad.
+Shooter táctico de extracción en primera persona que corre en el navegador. El juego se hizo con **Claude** (Anthropic); solo el modelo del personaje se creó con **GPT Astra 6.3**. Entras en una ciudad en ruinas, registras cajas y cuerpos, te enfrentas a bots y a otros jugadores, y sales por la zona de extracción con lo que puedas cargar. Cada kilo cuenta: el peso afecta a la inercia, la resistencia y la velocidad.
 
 ## Cómo se juega
 
@@ -124,3 +124,8 @@ python3 -m http.server 8000
 ```
 
 Luego abre `http://localhost:8000` en un navegador con WebGL.
+
+## Créditos
+
+- **Juego:** diseño, código, ciudad, texturas, arma en primera persona, animaciones por código, bots, inventario, multijugador y sonido hechos con **Claude** (Anthropic).
+- **Modelo del personaje** (`jorge.json`: malla, esqueleto y clips de reposo, caminar y correr): creado con **GPT Astra 6.3**.

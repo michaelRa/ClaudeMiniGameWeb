@@ -1484,7 +1484,7 @@ function mpTick(dt){
 // Quien crea la sala es el anfitrión: recibe el estado de cada jugador, lo reenvía a los demás y mueve los bots.
 // Este adaptador imita la interfaz que usa el juego: peers(), presence(patch) y onPeers(fn).
 const NET={peer:null,conns:new Map(),host:null,states:{},me:null,hostId:null,isHost:false,cbs:[],errs:[],code:'',max:5};
-const PREFIX='astraminigame-d7-';
+const PREFIX='ruinasdistrito7-';
 const netPeers=()=>Object.keys(NET.states).map(id=>({peer:id,isMe:id===NET.me,sameTab:id===NET.me,presence:NET.states[id]||{}}));
 function netChanged(){const ch={peers:netPeers()};for(const f of NET.cbs)try{f(ch);}catch(e){console.warn(e);}}
 function netFail(msg){$('mpst').textContent=msg;const errs=NET.errs;NET.errs=[];for(const f of errs)try{f({code:'upstream_error',message:msg});}catch(e){}}
