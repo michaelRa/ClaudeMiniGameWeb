@@ -5,8 +5,8 @@
 #
 # Convenciones: metros, Z arriba en Blender (el exportador glTF lo pasa a Y arriba).
 # Cada modelo tiene el origen en el centro de su planta, a nivel del suelo.
-# Las colisiones de los edificios singulares están en ciudad_gen.py (palacio_block, iglesia_block,
-# torre_block): si cambias un tamaño aquí, cámbialo allí.
+# Las colisiones de los edificios singulares están en ciudad_gen.py (palacio_block, torre_block): si cambias un tamaño
+# aquí, cámbialo allí. La iglesia (explorable) se construye en interiores.py; build_iglesia queda como modelo suelto.
 import bpy, bmesh, math, random, os
 import numpy as np
 from mathutils import Matrix, Vector
@@ -270,14 +270,15 @@ def build_iglesia():
     return A.build(), c
 
 def build_torre():
-    """Torre aguja blanca. Planta 18 x 12 m, cuerpo de 72 m y remate en punta hasta ~104 m."""
+    """Torre aguja blanca. Planta 18 x 12 m, cuerpo de 72 m y remate en punta hasta ~104 m (el vestíbulo y el mirador son interiores)."""
     c = coll('Torre')
     fac = material('tor_fachada', '#ffffff', .5, .1, img=tower_facade(), tile=1., tile_v=3.2)
     white = material('tor_blanco', '#ecebe6', .6, tile=3.)
     dark = material('tor_vidrio', '#26313b', .25, .3)
     A = Asset('torre', c)
-    A.box(0, 0, 0, 20, 14, 5, dark)                      # vestíbulo acristalado
-    A.box(0, 0, 5, 18, 12, 67, fac)
+    # el vestíbulo acristalado y el mirador de lo alto (66-72 m) los hace interiores.py con vidrio transparente
+    A.box(0, 0, 5, 18, 12, 61, fac)
+    A.box(0, 0, 65.7, 18.3, 12.3, .3, white)
     A.box(0, 0, 4.6, 20.4, 14.4, .5, white)
     for sx in (-1, 1): A.box(sx * 9.2, 0, 5, .6, 12.4, 67, white)  # cantos macizos
     A.frustum(0, 0, 72, 18.6, 12.6, 22, 1.6, 1.2, white)
