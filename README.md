@@ -10,6 +10,8 @@ Shooter táctico de extracción en primera persona que corre en el navegador. El
 - **Blindaje:** el casco y el chaleco reducen el daño y se desgastan con cada impacto.
 - **Explorar:** se puede entrar en la iglesia, en los vestíbulos de las torres y edificios altos y, en ascensor, en su último piso, con vistas a toda la ciudad. Al acercarse a una puerta o a un ascensor aparece el aviso «F — …».
 - **Multijugador:** hasta 5 jugadores en la misma partida, entre ellos y contra los bots (PvP + PvE).
+- **Personaje y arma:** en el menú (y en la pausa) eliges personaje (Jorge o Parche) y arma: el fusil moderno con mira holográfica, el fusil de Jorge con mira telescópica o el fusil clásico de madera del primer juego. La elección se guarda en el navegador y los demás jugadores te ven con ella.
+- **Metro:** desde el bulevar, una escalera sube a cada andén de la estación Parque Berrío. Cuando el tren para, abre las puertas del lado del andén; si subes, te lleva hasta el final de la línea y vuelve a la estación.
 
 ### Controles
 
@@ -51,7 +53,7 @@ Todo el juego está en un solo `index.html` con JavaScript sin compilar, sobre *
 | `assets/parche.glb` | Segundo personaje (Parche, V7): mismo esqueleto de 33 huesos y los mismos 9 clips que Jorge, con su propia malla, ropa y cara. La mitad de los enemigos lo usa. |
 | `assets/city.glb` | La ciudad completa hecha en Blender: geometría en trozos de 65 m con su nivel de detalle, texturas con mapas de normales y máscaras de luz de ventanas (comprimida con Draco). |
 | `assets/city.js` | Datos de juego de la ciudad, generados con ella: cajas de colisión, casas, cajas de botín, árboles, cráteres, charcos, cables, fuegos y las ~500 luces de la ciudad (farolas, letreros, semáforos, balizas). |
-| `assets/metro.glb`, `arboles.glb`, `montanas.glb` | Vagones del metro, árboles (palmas, guayacanes, cipreses) y montañas del valle. |
+| `assets/metro.glb`, `arboles.glb`, `montanas.glb` | Materiales de los vagones del metro (los vagones huecos, con interior y puertas, se arman en `index.html` con sus medidas), árboles (palmas, guayacanes, cipreses) y montañas del valle. |
 | `assets/interiores.glb` | Interiores explorables (iglesia y 8 edificios con vestíbulo y último piso) con la luz de sus lámparas y la oclusión ambiental precalculadas por vértice. Se carga al acercarse. |
 | `assets/vehiculos.glb` | Siete coches (sedán, hatchback, taxi, SUV, camioneta, deportivo y de lujo) en dos niveles de detalle. |
 | `assets/fusil.glb` | Fusil de la vista en primera persona, con mira holográfica. |
@@ -83,6 +85,8 @@ Se genera en Blender con una semilla fija (`tools/ciudad_gen.py`), así que todo
 - **Plaza:** monumento, bancos y barricadas.
 - **Centro (inspirado en el Parque Berrío de Medellín):** plaza de palmeras con estatua ecuestre, chazas con sombrilla y jardineras; al otro lado del bulevar, un palacio gótico de rombos blancos y negros con cúpula y una fila de cipreses; una iglesia colonial de dos torres al sur del parque y una torre aguja blanca al norte. Los edificios del centro son altos y de ladrillo naranja.
 - **Metro elevado:** un viaducto recorre el bulevar norte-sur sobre pilares en la mediana, con la estación Parque Berrío junto a la plaza. Dos trenes de tres vagones circulan, frenan y esperan en la estación.
+- **Estación y escaleras:** el andén, su baranda de vidrio y sus columnas tienen colisión, y una baranda cierra el extremo norte. Cada andén tiene una escalera de 54 peldaños (17 cm × 30 cm) con descanso, zancas, pasamanos y columnas, que baja hacia el sur por la calzada del bulevar, con un tótem del metro al pie. Al construirlas, el juego comprueba cada caja contra las colisiones de la ciudad, así que no se meten en ninguna estructura. Los bots patrullan el bulevar por debajo del viaducto, sin cruzarse con ellas.
+- **Trenes con pasajeros:** los vagones son huecos: paredes entre cuatro puertas por lado, ventanas, asientos, barras, luces y testeros. En la estación se abren las puertas del lado del andén (suena un aviso antes de cerrar) y sale un estribo que cubre el hueco hasta el andén. Dentro, las paredes y los testeros tienen colisión y el tren lleva al jugador. Con pasajeros, el tren va y viene entre la estación y el final de la ciudad.
 - **Calles:** bordillos, sumideros, cebras con línea de detención, semáforos en los cruces con placas de los nombres de las calles, farolas de brazo curvo, papeleras e hidrantes, y paradas de bus con panel publicitario iluminado.
 - **Alrededores:** un horizonte de torres y edificios fuera del mapa que sigue por el valle (más altos al norte y al sur) y sube por la falda de las montañas del valle de Aburrá, cubiertas de luces de los barrios.
 
@@ -106,6 +110,8 @@ Los hace `tools/vehiculos.py` por secciones: carrocería con esquinas redondeada
 
 `tools/fusil.py` modela un fusil de combate moderno (6,8 mm), medido sobre el accesorio del modelo de Jorge para que las manos y la animación de apuntar encajen. Tiene receptor de aluminio con riel Picatinny y ventana de expulsión, guardamanos M-LOK, cañón libre, supresor, culata plegable con cantonera, empuñadura con estrías, cargador curvo de polímero y miras de respaldo plegadas. El polímero y el aluminio llevan desgaste. La mira holográfica es compacta y de perfil bajo, con capucha y dos ventanas de vidrio. Su retículo rojo (anillo, punto y marcas) se dibuja en la dirección del eje de la mira, así que, como en una real, se mantiene sobre el blanco aunque el ojo no esté centrado. Al apuntar, la cámara se acerca un poco, sin la lente de aumento de antes.
 
+Las otras dos armas del menú son las anteriores: el fusil que trae el modelo de Jorge, con mira telescópica (al apuntar se ve por la lente, con más aumento), y el fusil clásico de madera hecho por código en el primer juego, con sus guantes y mangas de camuflaje.
+
 Las casas transitables tienen paredes de 30 cm con cara exterior e interior, puertas y ventanas con marco, escalera de 15 peldaños, forjado con hueco y barandilla, tabique con puerta y balcón.
 
 ### Física y colisiones
@@ -116,7 +122,7 @@ Las casas transitables tienen paredes de 30 cm con cara exterior e interior, pue
 
 ### Personajes y animación
 
-- El jugador es Jorge (`assets/jorge.glb`). Los enemigos alternan entre Jorge y Parche (`assets/parche.glb`), y cada jugador remoto recibe uno de los dos según su id. Todos llevan el fusil de `assets/fusil.glb` en el hueso `Utileria` y un `AnimationMixer` por personaje. El casco se ajusta a la cabeza de cada modelo. Si Parche no carga, esos enemigos usan a Jorge. Los clips se eligen y aceleran según la velocidad para que los pies no patinen:
+- El jugador elige su personaje: Jorge (`assets/jorge.glb`) o Parche (`assets/parche.glb`). Los enemigos alternan entre los dos, y cada jugador remoto aparece con el personaje y el arma que eligió. Las armas van en el hueso `Utileria` (el fusil clásico, escalado al largo de `fusil.glb`), y hay un `AnimationMixer` por personaje. El casco se ajusta a la cabeza de cada modelo. Si Parche no carga, esos enemigos usan a Jorge. Los clips se eligen y aceleran según la velocidad para que los pies no patinen:
   - **Idle** en reposo y **Hold** (fusil en alto) cuando apunta; **Walk** y **Run** según la velocidad.
   - **HeavyWalk**: jugadores con sobrepeso y bots malheridos.
   - **Jump** al saltar. La física hace el salto y se descuenta la subida de la pelvis del clip para no saltar dos veces.
@@ -160,6 +166,8 @@ Todo el audio se sintetiza con la Web Audio API, a partir de ruido filtrado y os
 - recarga, impactos, respiración al cansarse
 - viento de ambiente y tiroteos lejanos
 - reverberación según el espacio (iglesia, vestíbulo, último piso o calle), puertas, ascensores y órgano
+- muerte de cualquier personaje: un quejido (voz con formantes que cae de tono, más grave en Parche) y la caída del cuerpo y el equipo
+- aviso de cierre de puertas del metro
 
 Los sonidos se colocan a izquierda o derecha según de dónde vienen.
 

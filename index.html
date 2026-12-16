@@ -92,6 +92,7 @@ button:hover{background:#ff9150}button:focus-visible{outline:3px solid #fff;outl
 .nick input{font:500 16px Barlow;background:#221e1a;color:var(--ink);border:1px solid #4a423b;border-radius:3px;padding:8px 10px;width:200px}
 .nick input:focus-visible,.nick select:focus-visible{outline:2px solid var(--ember)}
 .nick select{font:500 16px Barlow;background:#221e1a;color:var(--ink);border:1px solid #4a423b;border-radius:3px;padding:8px 10px;width:200px}
+.nick select.wide{width:290px}
 #mpst{color:#d6cdbd;font-size:14px;margin:0 0 18px}
 .netbtns{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 12px}
 button.sec{background:#2c2723;color:var(--ink);font-size:16px;padding:10px 16px;min-height:44px;border:1px solid #4a423b}
@@ -178,6 +179,8 @@ button.sec:hover{background:#3a332d}
     </div>
     <label class="nick">Tu nombre <input id="nick" maxlength="16" placeholder="Jugador" autocomplete="off"></label>
     <label class="nick">Gráficos <select id="gfx"><option value="baja">Baja</option><option value="media">Media</option><option value="alta">Alta</option><option value="ultra">Ultra</option></select></label>
+    <label class="nick">Personaje <select id="pch"><option value="jorge">Jorge</option><option value="parche">Parche</option></select></label>
+    <label class="nick">Arma <select id="pwp" class="wide"><option value="fusil">Fusil moderno · mira holográfica</option><option value="jorge">Fusil de Jorge · mira telescópica</option><option value="clasico">Fusil clásico de madera</option></select></label>
     <label class="nick">Código de sala <input id="code" maxlength="8" placeholder="para unirte" autocomplete="off"></label>
     <div class="netbtns"><button type="button" id="host" class="sec">Crear partida online</button><button type="button" id="join" class="sec">Unirse</button></div>
     <p id="share" hidden>Código de la sala: <b id="shcode"></b> <button type="button" id="copy" class="sec">Copiar enlace</button></p>
@@ -622,21 +625,159 @@ function fallbackTrees(){const src={},bark=new THREE.MeshStandardMaterial({color
 loadGLB('arboles').then(s=>{const src={};for(const k in TREE_KINDS)src[k]=s.getObjectByName(k);instTrees(src);}).catch(e=>{console.warn('arboles.glb',e);fallbackTrees();});
 // la ciudad: si no carga, se dibujan sus cajas de colisión para que la partida siga siendo jugable
 if(CITY){$('warn').textContent='Cargando la ciudad…';
-  loadGLB('city').then(s=>{nightCity(s);scene.add(s);if($('warn').textContent==='Cargando la ciudad…')$('warn').textContent='';})
+  loadGLB('city').then(s=>{nightCity(s);scene.add(s);stationMats(s);if($('warn').textContent==='Cargando la ciudad…')$('warn').textContent='';})
   .catch(e=>{console.warn('city.glb',e);$('warn').textContent='';const B=CITY.boxes,n=B.length/6,im=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),M.paint,n),m=new THREE.Matrix4();
     for(let i=0;i<n;i++){const o=i*6;m.makeScale(B[o+3]-B[o],B[o+4]-B[o+1],B[o+5]-B[o+2]).setPosition((B[o]+B[o+3])/2,(B[o+1]+B[o+4])/2,(B[o+2]+B[o+5])/2);im.setMatrixAt(i,m);}
     im.castShadow=im.receiveShadow=true;scene.add(im);});}
 loadGLB('montanas').then(s=>{s.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=false;o.frustumCulled=false;o.material.roughness=1;}});nightMountains(s);scene.add(s);}).catch(e=>console.warn('montanas.glb',e));
-// trenes: dos composiciones de tres vagones, una por vía; frenan y esperan en la estación Parque Berrío
-const TRAINS=[];
-loadGLB('metro').then(s=>{const cab=s.getObjectByName('vagon_cabina'),mid=s.getObjectByName('vagon');if(!cab||!mid)return;const L=17.6+.5;
-  [[1,-150],[-1,160]].forEach(([dir,z])=>{const g=new THREE.Group();
-    [[cab,dir>0?Math.PI:0],[mid,0],[cab,dir>0?0:Math.PI]].forEach(([o,ry],k)=>{const c=o.clone();c.position.set(0,0,(1-k)*L*dir);c.rotation.set(0,ry,0);g.add(c);});
-    g.position.set(MX+dir*1.9,DTOP+.12,z);scene.add(g);TRAINS.push({g,dir,z,v:14,wait:0,done:false});});}).catch(e=>console.warn('metro.glb',e));
-function updTrains(dt){for(const t of TRAINS){if(t.wait>0){t.wait-=dt;if(t.wait<=0)t.done=true;continue;}
-  const d=(STC-t.z)*t.dir;let vmax=14;
-  if(!t.done&&d>0){vmax=Math.min(14,Math.sqrt(2*1.2*d));if(d<.25){t.z=STC;t.v=0;t.wait=12;t.g.position.z=t.z;continue;}}
-  t.v=Math.min(vmax,t.v+1.1*dt);t.z+=t.v*t.dir*dt;if(t.z*t.dir>345){t.z=-345*t.dir;t.done=false;}t.g.position.z=t.z;}}
+// ---------- metro: estación Parque Berrío, escaleras y trenes con pasajeros ----------
+// La estación (andenes, cubierta y letreros) viene en city.glb sin colisiones ni acceso. Aquí el andén, su baranda de vidrio y
+// sus columnas reciben colisiones, y cada andén tiene una escalera que baja por el bulevar hacia el sur (dos tramos con
+// descanso) por un tramo de calzada sin estructuras: al construirla se comprueba que no se mete en ninguna caja de la ciudad.
+const ST={H:DTOP+1.05,z0:STC-STL/2,W:2.3,n:54,tr:.3,clash:[]};
+const STM={conc:new THREE.MeshStandardMaterial({color:0x8d8a84,roughness:.92}),metal:new THREE.MeshStandardMaterial({color:0x9aa0a4,roughness:.4,metalness:.6}),
+  franja:new THREE.MeshStandardMaterial({color:0xe7b81e,roughness:.6})};
+STM.conc.userData.tile=2;STM.metal.userData.tile=1;STM.franja.userData.tile=1;
+{const {H,z0,W,n,tr}=ST,rh=H/n,nb=boxes.length;
+ // caja nueva contra las estructuras existentes (el asfalto, las aceras y la mediana, de menos de 20 cm, no cuentan)
+ const chk=(x0,y0,za,x1,y1,zb)=>{for(let i=0;i<nb;i++){const b=boxes[i];if(b.mx[1]<=.2)continue;
+   if(x0<b.mx[0]&&x1>b.mn[0]&&y0<b.mx[1]&&y1>b.mn[1]&&za<b.mx[2]&&zb>b.mn[2])ST.clash.push([x0,y0,za,x1,y1,zb]);}};
+ const col=(x0,y0,za,x1,y1,zb)=>{chk(x0,y0,za,x1,y1,zb);addCol(x0,y0,za,x1,y1,zb);};
+ const vis=(x,y,z,w,h,d,m,o={})=>{const b0=[x-w/2,y,z-d/2,x+w/2,y+h,z+d/2];if(!o.rx)chk(...b0);box(x,y,z,w,h,d,m,Object.assign({col:false},o));};
+ // tramo inclinado (losa, zancas o pasamanos) entre (za,ya) y (zb,yb), por debajo (dy<0) o por encima de la línea de los peldaños
+ const slope=(x,w,h,za,ya,zb,yb,dy,m)=>{const L=Math.hypot(za-zb,ya-yb),a=Math.atan2(ya-yb,za-zb);box(x,(ya+yb)/2+dy-h/2,(za+zb)/2,w,h,L,m,{rx:-a,col:false});};
+ for(const s of[-1,1]){
+  // andén: losa, baranda de vidrio, columnas de la cubierta y baranda del extremo norte
+  const xa=Math.min(MX+s*4.3,MX+s*7.2),xb=Math.max(MX+s*4.3,MX+s*7.2),xg=MX+s*7.15,ze=z0+STL;
+  addCol(xa,DECK+.3,z0,xb,H,ze);addCol(xg-.05,H,z0,xg+.05,H+1.05,ze);
+  for(let z=z0+1;z<=ze-1;z+=5.4){const c=MX+s*6.9;addCol(c-.11,H,z-.11,c+.11,H+5.4,z+.11);}
+  vis((xa+xb)/2,H+1,ze-.03,xb-xa,.06,.06,STM.metal);for(let k=0;k<4;k++)vis(xa+.08+k*(xb-xa-.16)/3,H,ze-.03,.05,1,.05,STM.metal);
+  col(xa,H,ze-.07,xb,H+1.05,ze+.01);
+  // escalera: 54 contrahuellas de 17 cm y huellas de 30 cm, con descanso a media altura
+  const px=MX+s*5.75,x0=px-W/2,x1=px+W/2,half=n>>1,flights=[];let z=z0,fz=z0,fy=H;
+  for(let i=1;i<n;i++){
+    if(i===half){const y=H-(i-1)*rh;flights.push([fz,fy,z,y]);
+      col(x0,y-.3,z-1.6,x1,y,z);vis(px,y-.3,z-.8,W,.3,1.6,STM.conc,{col:false});
+      for(const xe of[x0-.04,x1+.04]){col(xe-.04,y,z-1.6,xe+.04,y+1.02,z);vis(xe,y+.97,z-.8,.05,.05,1.6,STM.metal);
+        for(const dz of[-.1,-1.5])vis(xe,y,z+dz,.05,.97,.05,STM.metal);
+        vis(xe,0,z-.8,.3,y-.3,.3,STM.conc);col(xe-.15,0,z-.95,xe+.15,y-.3,z-.65);}// columnas bajo el descanso
+      z-=1.6;fz=z;fy=y;}
+    const y=H-i*rh;
+    col(x0,y-.22,z-tr,x1,y,z);vis(px,y-.22,z-tr/2,W,.22,tr,STM.conc);vis(px,y,z-.04,W,.012,.06,STM.franja);
+    z-=tr;}
+  flights.push([fz,fy,z,0]);
+  for(const [za,ya,zb,yb] of flights){
+    slope(px,W,.18,za,ya,zb,yb,-.3,STM.conc);
+    for(const xe of[x0-.04,x1+.04]){
+      slope(xe+(xe<px?-.03:.03),.1,.42,za,ya,zb,yb,-.12,STM.conc);// zanca
+      slope(xe,.05,.05,za,ya,zb,yb,.97,STM.metal);// pasamanos
+      const steps=Math.round((za-zb)/tr);
+      for(let k=0;k<=steps;k+=3){const zz=za-k*tr-.15,yy=ya-(k+1)*rh;vis(xe,yy,zz,.05,.97,.05,STM.metal);}
+      for(let k=0;k<steps;k+=4){const zt=za-k*tr,zb2=Math.max(zb,zt-4*tr),yl=ya-Math.min(steps,k+4)*rh;col(xe-.04,Math.max(0,yl),zb2,xe+.04,ya-k*rh+1.02,zt);}}}
+  // apoyo a mitad del tramo alto
+  {const [za,ya,zb,yb]=flights[0],zm=(za+zb)/2,ym=(ya+yb)/2-.5;for(const xe of[x0+.2,x1-.2]){vis(xe,0,zm,.3,ym,.3,STM.conc);col(xe-.15,0,zm-.15,xe+.15,ym,zm+.15);}}
+  // tótem del metro al pie de la escalera
+  {const [c,g]=cnv(256,384);g.fillStyle='#15171a';g.fillRect(0,0,256,384);g.fillStyle='#2f8a3a';g.beginPath();g.arc(128,120,86,0,7);g.fill();
+   g.fillStyle='#fff';g.font="700 120px 'Barlow Condensed',sans-serif";g.textAlign='center';g.fillText('M',128,162);
+   g.font="700 40px 'Barlow Condensed',sans-serif";g.fillText('PARQUE',128,272);g.fillText('BERRÍO',128,318);g.fillStyle='#e7b81e';g.fillRect(28,348,200,8);
+   const tx=px-s*(W/2+.75),tz=z-.6,m=new THREE.MeshBasicMaterial({map:tex(c,false)}),sg=new THREE.Mesh(new THREE.BoxGeometry(.7,1.05,.08),[STM.metal,STM.metal,STM.metal,STM.metal,m,m]);
+   sg.position.set(tx,2.15,tz);scene.add(sg);vis(tx,0,tz,.14,1.65,.14,STM.metal);col(tx-.36,0,tz-.1,tx+.36,2.7,tz+.1);}}
+ if(ST.clash.length)console.warn('Escaleras del metro: cajas que chocan con la ciudad',ST.clash);
+ bake();}
+// la estación usa los materiales de la ciudad cuando carga city.glb
+function stationMats(city){const f=n=>{let m=null;city.traverse(o=>{if(o.isMesh&&!m)for(const mm of [].concat(o.material))if(mm.name===n)m=mm;});return m;};
+  const rp=new Map([[STM.conc,f('c_concreto')],[STM.metal,f('c_aluminio')],[STM.franja,f('c_amarillo')]]);
+  scene.traverse(o=>{if(o.isMesh&&rp.get(o.material))o.material=rp.get(o.material);});}
+
+// trenes: dos composiciones de tres vagones, una por vía. Los vagones se arman aquí, huecos, con las medidas de build_metro
+// (tools/blender_city.py) y los materiales de assets/metro.glb: paredes entre cuatro puertas por lado, ventanas, asientos,
+// luces y puertas correderas con estribo. En la estación abren las del lado del andén. Quien sube viaja: el tren va hasta
+// el final de la ciudad, espera y vuelve a la estación (lanzadera) mientras lleve pasajeros.
+const TRAINS=[],CAR={L:17.6,Lc:18.1,hw:1.45,floor:1.04,dh:3.05,dw:.65,doors:[-5,-1.6,1.6,5],in:1.0},TRAIN_Y=DTOP+.12,TRAIN_END=96;
+function mergeGeo(list){let vc=0,ic=0;for(const g of list){vc+=g.attributes.position.count;ic+=g.index.count;}
+  const pos=new Float32Array(vc*3),nor=new Float32Array(vc*3),uv=new Float32Array(vc*2),idx=new Uint32Array(ic);let vo=0,io=0;
+  for(const g of list){pos.set(g.attributes.position.array,vo*3);nor.set(g.attributes.normal.array,vo*3);uv.set(g.attributes.uv.array,vo*2);const ix=g.index.array;for(let i=0;i<ix.length;i++)idx[io+i]=ix[i]+vo;vo+=g.attributes.position.count;io+=ix.length;g.dispose();}
+  const bg=new THREE.BufferGeometry();bg.setAttribute('position',new THREE.BufferAttribute(pos,3));bg.setAttribute('normal',new THREE.BufferAttribute(nor,3));bg.setAttribute('uv',new THREE.BufferAttribute(uv,2));bg.setIndex(new THREE.BufferAttribute(idx,1));bg.computeBoundingSphere();return bg;}
+function carMats(s){const f=n=>{let m=null;if(s)s.traverse(o=>{if(o.isMesh&&!m)for(const mm of [].concat(o.material))if(mm.name===n)m=mm;});return m;};
+  const std=(c,o={})=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.5},o));
+  const M_={blanco:f('met_blanco')||std(0xeef0ee),verde:f('met_verde')||std(0x2f8a3a),amar:f('met_amarillo')||std(0xe7b81e),gris:f('met_gris')||std(0x6d7276,{metalness:.4}),
+    oscuro:f('met_oscuro')||std(0x202224),faro:f('met_faro')||new THREE.MeshBasicMaterial({color:0xfff4d0}),
+    piso:std(0x2b3035,{roughness:.8,emissive:0x0c0e10}),forro:std(0xd9dcd5,{roughness:.6,emissive:0x2e2f2a}),asiento:std(0x2c5f7d,{roughness:.55,emissive:0x0a1a24}),
+    luz:new THREE.MeshBasicMaterial({color:0xfff2d8})};
+  const v=f('met_vidrio');M_.vidrio=v?v.clone():std(0x1a2229);Object.assign(M_.vidrio,{transparent:true,opacity:.38,depthWrite:false,roughness:.06,envMap:ENV,envMapIntensity:1.2});
+  return M_;}
+// vagón en su espacio (largo en z, cabina hacia -z); una malla por material
+function carMeshes(M_,cab){const parts=new Map(),L=CAR.L,h=L/2,D=CAR.doors,dw=CAR.dw;
+  const B=(m,x,y,z,w,hh,d)=>{const g=new THREE.BoxGeometry(w,hh,d);g.translate(x,y+hh/2,z);worldUV(g,2);let l=parts.get(m);if(!l)parts.set(m,l=[]);l.push(g);};
+  B(M_.oscuro,0,.1,-5.8,2.3,.8,2.6);B(M_.oscuro,0,.1,5.8,2.3,.8,2.6);B(M_.oscuro,0,.85,0,2.8,.15,L-.4);
+  B(M_.piso,0,1,0,2.84,.04,L-.2);B(M_.blanco,0,3.22,0,2.9,.8,L);B(M_.gris,0,4.02,0,2.5,.25,L-.6);B(M_.forro,0,3.17,0,2.76,.05,L-.3);
+  for(const sx of[-1,1])B(M_.luz,sx*.55,3.13,0,.16,.04,L-1.4);
+  const seg=[];let a=-h+.1;for(const d of D){seg.push([a,d-dw]);a=d+dw;}seg.push([a,h-.1]);
+  for(const sx of[-1,1]){const xo=sx*1.41;
+    for(const [a,b] of seg){const c=(a+b)/2,l=b-a;
+      B(M_.blanco,xo,1,c,.08,1,l);B(M_.verde,sx*1.42,2,c,.08,.1,l);B(M_.amar,sx*1.42,2.1,c,.08,.12,l);B(M_.vidrio,sx*1.42,2.22,c,.03,1,l);
+      B(M_.forro,sx*1.355,1.04,c,.03,1.16,l);
+      for(let q=-h+.3;q<h-.2;q+=1.45)if(q>a+.14&&q<b-.14)B(M_.blanco,xo,2.22,q,.1,1,.28);
+      B(M_.blanco,xo,2.22,a+.05,.1,1,.1);B(M_.blanco,xo,2.22,b-.05,.1,1,.1);
+      if(l>1.5){B(M_.asiento,sx*1.12,1.04,c,.46,.42,l-.3);B(M_.asiento,sx*1.31,1.46,c,.07,.5,l-.3);}}
+    for(const d of D){B(M_.blanco,xo,CAR.dh,d,.08,3.22-CAR.dh,2*dw);B(M_.amar,sx*1.38,1.04,d,.06,.02,2*dw);
+      for(const e of[-1,1])B(M_.gris,sx*1.25,1.04,d+e*(dw+.1),.04,2.1,.04);}}// barras junto a las puertas
+  for(const e of[-1,1]){const z=e*(h-.05);
+    if(cab&&e<0){B(M_.blanco,0,1,z,2.9,1.1,.1);for(const sx of[-1,1])B(M_.blanco,sx*1.3,2.1,z,.3,1.12,.1);B(M_.vidrio,0,2.1,z,2.3,1.12,.06);
+      B(M_.amar,0,1.15,z-.08,2.6,.12,.04);for(const sx of[-1,1])B(M_.faro,sx*.95,1.45,z-.09,.36,.16,.04);B(M_.forro,0,1.04,z+.07,2.7,1.06,.02);}
+    else{B(M_.blanco,0,1,z,2.9,2.22,.1);B(M_.forro,0,1.04,z-e*.07,2.7,2.13,.02);}}
+  return [...parts].map(([m,l])=>{const me=new THREE.Mesh(mergeGeo(l),m);me.castShadow=m!==M_.vidrio&&m!==M_.luz;me.receiveShadow=m!==M_.vidrio;return me;});}
+// hojas de puerta (dos por puerta) y estribos de un lado de un tren, en el espacio del tren: [hojas -z, hojas +z, estribos]
+function doorMeshes(M_,side,sx){const L_=[],R_=[],S_=[],dw=CAR.dw;
+  const B=(list,x,y,z,w,hh,d)=>{const g=new THREE.BoxGeometry(w,hh,d);g.translate(x,y+hh/2,z);worldUV(g,2);list.push(g);};
+  for(let k=0;k<3;k++){const cz=(1-k)*CAR.Lc*side;for(const d of CAR.doors){
+    B(L_,sx*1.475,CAR.floor,cz+d-dw/2,.04,CAR.dh-CAR.floor,dw);B(R_,sx*1.475,CAR.floor,cz+d+dw/2,.04,CAR.dh-CAR.floor,dw);
+    B(S_,sx*1.0,CAR.floor-.05,cz+d,.9,.04,2*dw);}}
+  const mk=(l,m)=>{const me=new THREE.Mesh(mergeGeo(l),m);me.castShadow=true;return me;};
+  return [mk(L_,M_.gris),mk(R_,M_.gris),mk(S_,M_.amar)];}
+function buildTrains(s){const M_=carMats(s),cab=carMeshes(M_,true),mid=carMeshes(M_,false);
+  [[1,-150],[-1,160]].forEach(([side,z])=>{const g=new THREE.Group();
+    for(let k=0;k<3;k++){const c=new THREE.Group(),oz=(1-k)*CAR.Lc*side;for(const me of(k===1?mid:cab))c.add(me.clone());c.position.z=oz;if(k!==1&&oz>0)c.rotation.y=Math.PI;g.add(c);}
+    const open=doorMeshes(M_,side,side),shut=doorMeshes(M_,side,-side);for(const me of[...open,...shut.slice(0,2)])g.add(me);
+    g.position.set(MX+side*1.9,TRAIN_Y,z);scene.add(g);
+    TRAINS.push({g,side,head:side,z,v:14,wait:0,done:false,atSt:false,shut:false,door:0,open});});}
+loadGLB('metro').then(buildTrains).catch(e=>{console.warn('metro.glb',e);buildTrains(null);});
+// vagón (centro en z del mundo) bajo el punto lz del tren, o null
+function carOf(t,lz){for(let k=0;k<3;k++){const c=(1-k)*CAR.Lc*t.side;if(Math.abs(lz-c)<CAR.L/2)return c;}return null;}
+const doorAt=(t,lz,c,r)=>t.door>.85?CAR.doors.find(d=>Math.abs(lz-c-d)<=CAR.dw-r+.02):undefined;
+function trainAboard(t){const lx=P.pos.x-t.g.position.x;return Math.abs(lx)<CAR.hw&&Math.abs(P.pos.y-TRAIN_Y-CAR.floor)<.7&&carOf(t,P.pos.z-t.g.position.z)!==null;}
+// suelo de los vagones (y del estribo con las puertas abiertas)
+function trainFloor(x,z,maxY){const fy=TRAIN_Y+CAR.floor;if(fy>maxY)return 0;
+  for(const t of TRAINS){const lx=x-t.g.position.x,lz=z-t.g.position.z,c=carOf(t,lz);if(c===null)continue;
+    if(Math.abs(lx)<CAR.hw+.1)return fy;
+    if(lx*t.side>0&&Math.abs(lx)<CAR.hw+.97*t.door&&CAR.doors.some(d=>Math.abs(lz-c-d)<CAR.dw))return fy;}return 0;}
+// paredes del vagón: por dentro no se sale salvo por una puerta abierta; por fuera el vagón es una caja con la misma salvedad
+function trainCollide(ox,oz,h){const r=.34,fy=TRAIN_Y+CAR.floor;
+  for(const t of TRAINS){if(P.pos.y+h<TRAIN_Y+.3||P.pos.y>TRAIN_Y+4.25)continue;const tx=t.g.position.x,tz=t.g.position.z;
+    for(let k=0;k<3;k++){const cz=tz+(1-k)*CAR.Lc*t.side,hl=CAR.L/2;let lx=P.pos.x-tx,lz=P.pos.z-cz;const olx=ox-tx,olz=oz-cz;
+      if(Math.abs(lx)>CAR.hw+r+.6||Math.abs(lz)>hl+r+.6)continue;
+      const inDoor=()=>{if(lx*t.side<=0||t.door<=.85)return false;const d=CAR.doors.find(d=>Math.abs(lz-d)<=CAR.dw-r+.02);if(d===undefined)return false;lz=clamp(lz,d-CAR.dw+r,d+CAR.dw-r);return true;};
+      if(Math.abs(olx)<CAR.hw&&Math.abs(olz)<hl&&P.pos.y>fy-.5){// dentro
+        lz=clamp(lz,-hl+.12+r,hl-.12-r);
+        if(Math.abs(lx)>CAR.in&&!inDoor())lx=clamp(lx,-CAR.in,CAR.in);}
+      else if(Math.abs(lx)<CAR.hw+r&&Math.abs(lz)<hl+r){// fuera, contra el vagón
+        if(!(P.pos.y>fy-.45&&inDoor())){const dx=CAR.hw+r-Math.abs(lx),dz=hl+r-Math.abs(lz);if(dx<dz)lx=Math.sign(lx||1)*(CAR.hw+r);else lz=Math.sign(lz||1)*(hl+r);}}
+      else continue;
+      P.pos.x=tx+lx;P.pos.z=cz+lz;}}}
+function updTrains(dt){for(const t of TRAINS){const pas=trainAboard(t),z0=t.z;
+  if(t.wait>0){t.wait-=dt;
+    if(t.atSt&&t.wait<2.2&&t.wait+dt>=2.2){const pn=panOf(t.g.position.x,t.z);if(pn.d<70)SND.chime(pn.d,pn.pan);}
+    if(t.wait<=0){if(t.atSt){t.done=true;t.shut=pas;if(pas)note('El metro sale: va hasta el final de la línea y vuelve');}else{t.head=-t.head;t.done=false;if(pas)note('Final de la línea: el metro regresa a Parque Berrío');}t.atSt=false;}}
+  else{let zT=null;
+    if(!t.done&&(STC-t.z)*t.head>0)zT=STC;else if(t.shut&&(t.head*TRAIN_END-t.z)*t.head>0)zT=t.head*TRAIN_END;
+    let vmax=14;
+    if(zT!==null){const d=(zT-t.z)*t.head;vmax=Math.min(14,Math.sqrt(2*1.2*d));
+      if(d<.25){t.z=zT;t.v=0;t.atSt=zT===STC;t.wait=t.atSt?14:8;if(t.atSt&&pas)note('Parque Berrío: puertas abiertas');}}
+    if(t.wait<=0){t.v=Math.min(vmax,t.v+1.1*dt);t.z+=t.v*t.head*dt;}
+    if(!t.shut&&t.z*t.head>345){t.z=-345*t.head;t.done=false;}}
+  t.door=approach(t.door,t.atSt&&t.wait>1.2?1:0,dt/1.1);
+  t.open[0].position.z=-.6*t.door;t.open[1].position.z=.6*t.door;t.open[2].position.x=t.side*.95*t.door;
+  t.g.position.z=t.z;if(pas)P.pos.z+=t.z-z0;}}
 
 // ---------- partículas ----------
 const PT={smoke:{tex:T.smoke,add:false},flame:{tex:T.flame,add:true},dust:{tex:T.smoke,add:false},blood:{tex:T.smoke,add:false}};
@@ -693,7 +834,22 @@ const SND={
   crack(pan){nz({dur:.025,type:'highpass',f:2500,gain:.55,pan});},
   breath(v){nz({dur:.45,type:'bandpass',f:R(800,1100),q:.7,gain:v,at:.25});},
   mag(o){nz({dur:.04,type:'bandpass',f:o?1800:2600,q:5,gain:.3});nz({dur:.03,type:'bandpass',f:1200,q:3,gain:.2,dl:.06});},
-  zip(){nz({dur:.35,type:'bandpass',f:2200,q:2,gain:.12,at:.05});}
+  zip(){nz({dur:.35,type:'bandpass',f:2200,q:2,gain:.12,at:.05});},
+  // aviso de cierre de puertas del metro (dos tonos)
+  chime(dist=0,pan=0){const nr=1/(1+dist/15);tone({f0:659,f1:657,dur:.55,gain:.22*nr,pan});tone({f0:523,f1:521,dur:.8,gain:.22*nr,pan,dl:.38});},
+  // muerte: quejido (voz en diente de sierra por dos formantes, de "a" a "o", que cae de tono y se apaga) y, medio segundo
+  // después, el cuerpo y el equipo contra el suelo. deep: voz más grave
+  death(dist=0,pan=0,deep=false){const c=AU.c;if(!c)return;const nr=1/(1+dist/12),dl=dist/340;if(nr<.04)return;
+    const t=c.currentTime+dl,f0=(deep?98:124)*R(.93,1.07),o=c.createOscillator(),g=c.createGain(),v=c.createOscillator(),vg=c.createGain();
+    o.type='sawtooth';o.frequency.setValueAtTime(f0*1.3,t);o.frequency.exponentialRampToValueAtTime(f0*1.05,t+.1);o.frequency.exponentialRampToValueAtTime(f0*.62,t+.78);
+    v.frequency.value=R(5,7);vg.gain.value=f0*.025;v.connect(vg).connect(o.frequency);// temblor de la voz
+    for(const [a,b,q,k] of[[780,520,6,1],[1250,880,8,.55],[2600,2300,6,.18]]){const f=c.createBiquadFilter(),fg=c.createGain();f.type='bandpass';f.Q.value=q;
+      f.frequency.setValueAtTime(a,t);f.frequency.linearRampToValueAtTime(b,t+.75);fg.gain.value=k;o.connect(f).connect(fg).connect(g);}
+    const lv=2.2*nr;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(lv,t+.05);g.gain.exponentialRampToValueAtTime(lv*.6,t+.4);g.gain.exponentialRampToValueAtTime(.0001,t+.85);
+    out(g,pan);o.start(t);v.start(t);o.stop(t+.9);v.stop(t+.9);
+    nz({dur:.5,type:'bandpass',f:1100,q:.9,gain:.1*nr,pan,dl,at:.04});// aliento
+    tone({f0:80,f1:36,dur:.3,gain:.75*nr,pan,dl:dl+.6});nz({dur:.22,f:350,gain:.5*nr,pan,dl:dl+.6});
+    nz({dur:.08,type:'bandpass',f:2300,q:3,gain:.18*nr,pan,dl:dl+.66});nz({dur:.05,type:'bandpass',f:1500,q:4,gain:.12*nr,pan,dl:dl+.8});}
 };
 function panOf(x,z){const dx=x-P.pos.x,dz=z-P.pos.z,d=Math.hypot(dx,dz)||1,c=Math.cos(P.yaw),s=Math.sin(P.yaw);return {d,pan:(dx*c-dz*s)/d};}
 
@@ -801,10 +957,10 @@ const G={root:new THREE.Group(),sx:new Spring(110,13),sy:new Spring(110,13),kz:n
  limb([-.048,-.083,-.285],[-.065,-.1,-.25],.032,.034,GM.leather);
  limb([-.06,-.095,-.26],[-.078,-.112,-.228],.045,.046,GM.sleeve);
  limb([-.065,-.1,-.25],[-.25,-.31,.09],.042,.056,GM.sleeve);
- G.muzzle=new THREE.Object3D();G.muzzle.position.set(0,.012,-.9);G.root.add(G.muzzle);
- G.flash=new THREE.Sprite(new THREE.SpriteMaterial({map:T.flame,color:0xffc070,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,opacity:0}));G.flash.position.copy(G.muzzle.position);G.flash.position.z-=.05;G.root.add(G.flash);
+ G.muzzle=new THREE.Object3D();G.muzzle.position.set(0,.012,-.9);G.root.add(G.muzzle);G.muzP=G.muzzle;
+ G.flash=new THREE.Sprite(new THREE.SpriteMaterial({map:T.flame,color:0xffc070,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,opacity:0}));G.flash.position.copy(G.muzzle.position);G.flash.position.z-=.05;G.root.add(G.flash);G.flashP=G.flash.position.clone();
  gunScene.add(G.root);}
-// arma procedural: solo se ve si no carga el modelo de Jorge (con él, el arma es su propio fusil, ver "primera persona")
+// arma procedural (el fusil clásico de madera del primer juego, con guantes): se ve si se elige en el menú o si no carga el modelo
 G.o=new THREE.Vector3();G.r=new THREE.Euler();
 const HIP=new THREE.Vector3(.15,-.2,-.36),ADS=new THREE.Vector3(0,-.096,-.24);
 
@@ -978,7 +1134,7 @@ document.addEventListener('mousedown',e=>{if(state!=='play'||!document.pointerLo
   if(e.button===2){adsPress=performance.now();adsWas=P.adsOn;if(P.adsOn)P.adsOn=false;else if(P.heal<=0){P.adsOn=true;P.sprint=Math.min(P.sprint,.3);}}});
 document.addEventListener('mouseup',e=>{if(e.button===0)P.firing=false;if(e.button===2&&!adsWas&&performance.now()-adsPress>260)P.adsOn=false;});
 document.addEventListener('contextmenu',e=>e.preventDefault());
-document.addEventListener('mousemove',e=>{if(state!=='play'||!document.pointerLockElement)return;const s=SENS*(P.ads>.5?(FP.V?.42:.6):1);P.tYaw-=e.movementX*s;P.tPitch=clamp(P.tPitch-e.movementY*s,-1.45,1.45);MD.x+=e.movementX;MD.y+=e.movementY;});
+document.addEventListener('mousemove',e=>{if(state!=='play'||!document.pointerLockElement)return;const s=SENS*(P.ads>.5?(FP.V&&!FP.classic?.42:.6):1);P.tYaw-=e.movementX*s;P.tPitch=clamp(P.tPitch-e.movementY*s,-1.45,1.45);MD.x+=e.movementX;MD.y+=e.movementY;});
 addEventListener('wheel',e=>{if(state!=='play')return;P.lvl=clamp(P.lvl+(e.deltaY<0?1:-1),0,5);showPips();},{passive:true});
 
 const wfac=()=>clamp((weight()-OVER)/(CRIT-OVER),0,1);
@@ -1077,11 +1233,12 @@ function updPlayer(dt){
   const h=lerp(1.8,1.2,P.crouch),py=P.pos.y;
   const bx0=P.pos.x,bz0=P.pos.z;
   {const mx=P.vel.x*dt,mz=P.vel.z*dt,n=Math.max(1,Math.ceil(Math.hypot(mx,mz)/.1));for(let i=0;i<n;i++){P.pos.x+=mx/n;P.pos.z+=mz/n;collide(P.pos,.34,h);}}
+  trainCollide(bx0,bz0,h);
   P.pos.x=clamp(P.pos.x,-125.5,125.5);P.pos.z=clamp(P.pos.z,-125.5,125.5);
   // si chocamos, perdemos la velocidad en esa dirección
   if(dt>0){const ax_=(P.pos.x-bx0)/dt,az_=(P.pos.z-bz0)/dt;if(Math.abs(ax_)<Math.abs(P.vel.x))P.vel.x=ax_;if(Math.abs(az_)<Math.abs(P.vel.z))P.vel.z=az_;}
   if(!P.ground)P.vy-=9.81*dt;P.pos.y+=P.vy*dt;
-  const g=groundAt(P.pos.x,P.pos.z,Math.max(P.pos.y,py)+STEP);
+  const g=Math.max(groundAt(P.pos.x,P.pos.z,Math.max(P.pos.y,py)+STEP),trainFloor(P.pos.x,P.pos.z,Math.max(P.pos.y,py)+STEP));
   if(P.pos.y<=g){
     if(!P.ground){const imp=-P.vy;if(imp>2.2){landS.v-=imp*.55;P.vel.multiplyScalar(lerp(.75,.45,wf));SND.land(Math.min(.6,imp*.08));
         if(imp>7){const dmg=(imp-7)*14;P.hp-=dmg;hurtFx(dmg);note('Caída: daño en las piernas');}}
@@ -1116,8 +1273,8 @@ function updPlayer(dt){
   camera.position.set(P.lean*.42+P.bobX,P.bobY-Math.abs(P.lean)*.06,0);
   camera.rotation.z=-P.lean*.2+P.bobR+accR.x;
   // con el fusil de Jorge, apuntar es mirar por la mira telescópica (más aumento)
-  camera.fov=(FP.V?lerp(72,FP.holo?54:30,P.ads*P.ads):lerp(72,54,P.ads))+P.sprint*3;camera.updateProjectionMatrix();
-  gunCam.fov=FP.V?lerp(JORGE.fov,50,P.ads):lerp(58,44,P.ads);gunCam.updateProjectionMatrix();
+  const fm=FP.V&&!FP.classic;camera.fov=(fm?lerp(72,FP.holo?54:30,P.ads*P.ads):lerp(72,54,P.ads))+P.sprint*3;camera.updateProjectionMatrix();
+  gunCam.fov=fm?lerp(JORGE.fov,50,P.ads):lerp(58,44,P.ads);gunCam.updateProjectionMatrix();
 }
 function hurtFx(d){P.hurtT=Math.min(1,P.hurtT+d/35);SND.hurt();punch.v+=R(-1,1)*1.2+1.5;}
 
@@ -1190,7 +1347,8 @@ function alertNear(p,r,lvl){for(const e of enemies){if(e.dead)continue;const d=M
 const EM={cloth:new THREE.MeshStandardMaterial({color:0x4d4f3c,roughness:1}),vest:new THREE.MeshStandardMaterial({color:0x2d3026,roughness:1}),skin:new THREE.MeshStandardMaterial({color:0x8a6c57,roughness:.9}),dark:new THREE.MeshStandardMaterial({color:0x1c1c1c,roughness:.9}),gun:new THREE.MeshStandardMaterial({color:0x232425,roughness:.5,metalness:.4}),
   jeans:new THREE.MeshStandardMaterial({color:0x3a4250,roughness:1}),red:new THREE.MeshStandardMaterial({color:0x5a2a24,roughness:1})};
 // en los bulevares el nodo va por el carril (en la mediana están los pilares del metro y las palmeras)
-const NODES=[];SX.forEach(x=>SZ.forEach(z=>NODES.push([x===MX?x+4.6:x,z===SZ[BLV]?z+4.6:z])));
+// en el bulevar del metro los nodos van bajo el viaducto (entre la mediana y la escalera este de la estación)
+const NODES=[];SX.forEach(x=>SZ.forEach(z=>NODES.push([x===MX?x+2.9:x,z===SZ[BLV]?z+4.6:z])));
 const nearestNode=(x,z)=>{let b=0,bd=1e9;NODES.forEach((n,i)=>{const d=Math.hypot(n[0]-x,n[1]-z);if(d<bd){bd=d;b=i;}});return b;};
 const enemies=[];
 class Enemy{
@@ -1223,7 +1381,7 @@ class Enemy{
   puppet(dt,s){const c=camera.getWorldPosition(_o),dist=Math.hypot(c.x-this.p.x,c.z-this.p.z);
     if(!s){if(this.J&&!this.dead)this.animModel(dt,0,c,dist);return;}
     const x=s[0]/10,z=s[1]/10,y=s[2]/10,fl=s[5]|0;
-    if(fl&1&&!this.dead){this.dead=true;this.x=this.p.x;this.z=this.p.z;this.dir=new THREE.Vector3(0,0,1);if(s[7]===MP.me){P.kills++;note('Enemigo abatido');}}
+    if(fl&1&&!this.dead){this.dead=true;if(this.lastSh!==undefined)this.dieSnd();this.x=this.p.x;this.z=this.p.z;this.dir=new THREE.Vector3(0,0,1);if(s[7]===MP.me){P.kills++;note('Enemigo abatido');}}
     if(this.dead){this.fall(dt);return;}
     if(Math.hypot(x-this.p.x,z-this.p.z)>6)this.p.set(x,y,z);else{const k=Math.min(1,dt*10);this.p.x+=(x-this.p.x)*k;this.p.y+=(y-this.p.y)*k;this.p.z+=(z-this.p.z)*k;}
     this.yaw+=wrapA(s[3]/100-this.yaw)*Math.min(1,dt*10);this.g.rotation.y=this.yaw;
@@ -1235,10 +1393,10 @@ class Enemy{
   puppetRemote(dt,pl){const c=camera.getWorldPosition(_o),dist=Math.hypot(c.x-this.p.x,c.z-this.p.z),tx=+pl.x||0,ty=+pl.y||0,tz=+pl.z||0;
     if(Math.hypot(tx-this.p.x,tz-this.p.z)>6)this.p.set(tx,ty,tz);else{const k=Math.min(1,dt*12);this.p.x+=(tx-this.p.x)*k;this.p.y+=(ty-this.p.y)*k;this.p.z+=(tz-this.p.z)*k;}
     this.vel=this.vel||new THREE.Vector3();this.vel.set(+pl.sp||0,0,0);this.cr=clamp(+pl.cr||0,0,1);this.eyeH=lerp(1.62,1.02,this.cr);
-    if(pl.d&&!this.dead){this.dead=true;this.x=this.p.x;this.z=this.p.z;this.dir=new THREE.Vector3(0,0,1);const who=this.name;
+    if(pl.d&&!this.dead){this.dead=true;if(this.alive0)this.dieSnd();this.x=this.p.x;this.z=this.p.z;this.dir=new THREE.Vector3(0,0,1);const who=this.name;
       if(pl.kb===MP.me){P.kills++;note(`Abatiste a ${who}`);}else{const k=MP.remotes.get(pl.kb);note(k?`${k.name} abatió a ${who}`:`${who} ha caído`);}}
     if(this.dead){this.fall(dt);return;}
-    this.yaw=+pl.ya||0;this.g.rotation.y=this.yaw;this.st='combat';this.can=true;this.crouchW=this.cr*.6;this.heavy=!!pl.hv;
+    this.alive0=true;this.yaw=+pl.ya||0;this.g.rotation.y=this.yaw;this.st='combat';this.can=true;this.crouchW=this.cr*.6;this.heavy=!!pl.hv;
     // acciones del modelo (salto, muro, muro alto): cada una lleva un número para repetirse
     if(pl.ac!==this.lastAc){if(this.lastAc!==undefined&&ACTS.includes(pl.an))this.act(pl.an);this.lastAc=pl.ac;}
     if(pl.sh!==this.lastSh){if(this.lastSh!==undefined){this.fl.material.opacity=1;if(this.J)this.J.kick=1;const pn=panOf(this.p.x,this.p.z);SND.shot(pn.d,pn.pan);if(MP.host)alertNear(this.p,95,1);
@@ -1262,8 +1420,11 @@ class Enemy{
     // chaleco: placas delantera y trasera ajustadas al torso, laterales y portacargadores
     if(this.gear.vest){for(const [w,h,d,x,y,z] of [[.4,.36,.05,0,1.24,.19],[.4,.38,.05,0,1.24,-.2],[.05,.22,.38,.215,1.2,-.005],[.05,.22,.38,-.215,1.2,-.005]]){const v=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),EM.vest);v.castShadow=true;put('Pecho',v,new THREE.Vector3(x,y,z));}
       for(const x of[-.12,0,.12]){const p=new THREE.Mesh(new THREE.BoxGeometry(.09,.1,.05),EM.cloth);put('Pecho',p,new THREE.Vector3(x,1.14,.235));}}
-    this.J=Object.assign(J,{kick:0,aim:0,pitch:0,lw:0,t:Math.random()*10});rifleOn(this);this.play('Idle');J.mixer.update(Math.random()*3);
+    this.J=Object.assign(J,{kick:0,aim:0,pitch:0,lw:0,t:Math.random()*10});weapon3(this);this.play('Idle');J.mixer.update(Math.random()*3);
     if(this.dead)this.fall(0);}
+  // otro personaje (un jugador remoto cambió el suyo): se quita el modelo con su equipo y se pone el nuevo
+  dieSnd(){if(this.dsnd)return;this.dsnd=true;const pn=panOf(this.p.x,this.p.z);SND.death(pn.d,pn.pan,this.kind===1);}
+  swapModel(){if(!this.J||!charOf(this.kind)||this.J.D===charOf(this.kind))return;this.J.mixer.stopAllAction();this.g.remove(this.J.m);this.J=null;this.attachModel();}
   play(n,ts=1){jPlay(this.J,n,ts,.25);}
   // acción de una sola vez (salto, muro, muro alto) de un jugador remoto
   act(n){this.actN=n;if(this.J)jPlay(this.J,n,n==='Jump'?.77:1,.12,true),n==='Jump'&&(this.J.act.Jump.time=.3);}
@@ -1303,7 +1464,7 @@ class Enemy{
     rotBone(J,'Brazo_R',1,0,0,-(.7+.15*Math.sin(J.t*7+1.3))*w);
     if(w>.01){rotBone(J,'Muslo_L',1,0,0,-1.15*w);rotBone(J,'Muslo_R',1,0,0,-1*w);rotBone(J,'Pierna_L',1,0,0,1.95*w);rotBone(J,'Pierna_R',1,0,0,1.8*w);rotBone(J,'Pie_L',1,0,0,-.75*w);rotBone(J,'Pie_R',1,0,0,-.75*w);}}
   damage(d,dir,head,by){if(this.dead)return;const ar=this.gear[head?'helmet':'vest'];if(ar&&ar.dur>0){const eff=ar.prot*Math.min(1,.4+.6*ar.dur/ar.max);ar.dur=Math.max(0,ar.dur-d*(head?.5:.35));d*=1-eff;}this.hp-=d;this.st='combat';this.see=this.react+1;this.last.copy(P.pos);this.combatT=Math.max(0,this.combatT-.8);this.fy=Math.atan2(-(P.pos.x-this.p.x),-(P.pos.z-this.p.z));
-    this.g.rotation.z=R(-.15,.15);if(this.hp<=0){this.dead=true;if(!by){P.kills++;note('Enemigo abatido');}this.killer=by||MP.me||0;this.dir=dir.clone();this.x=this.p.x;this.z=this.p.z;}}
+    this.g.rotation.z=R(-.15,.15);if(this.hp<=0){this.dead=true;this.dieSnd();if(!by){P.kills++;note('Enemigo abatido');}this.killer=by||MP.me||0;this.dir=dir.clone();this.x=this.p.x;this.z=this.p.z;}}
   moveTo(x,z,sp,dt){const dx=x-this.p.x,dz=z-this.p.z,d=Math.hypot(dx,dz);if(d<.7)return true;
     const ox=this.p.x,oz=this.p.z;this.p.x+=dx/d*sp*dt;this.p.z+=dz/d*sp*dt;collide(this.p,.35,1.75);this.p.y=groundAt(this.p.x,this.p.z,this.p.y+STEP);
     const moved=Math.hypot(this.p.x-ox,this.p.z-oz);this.stuck=moved<sp*dt*.35?this.stuck+dt:Math.max(0,this.stuck-dt);this.spd=moved/dt;
@@ -1377,6 +1538,12 @@ const JORGE={ready:false,fov:73.3,muzzle:new THREE.Vector3(-.014,.66,-.012),helm
 const PARCHE={ready:false,failed:false,helm:[[.84,.92,.9],[0,1.69,.015]]};
 // modelo de un enemigo: el suyo si ya cargó; si Parche no se pudo cargar, Jorge
 function charOf(k){return k===1?(PARCHE.ready?PARCHE:PARCHE.failed&&JORGE.ready?JORGE:null):JORGE.ready?JORGE:null;}
+// equipo del jugador, elegido en el menú y guardado en el navegador. Personaje: jorge o parche. Arma: fusil (fusil.glb, mira
+// holográfica), jorge (el fusil que trae el modelo, mira telescópica) o clasico (el fusil de madera del primer juego)
+const WEAPONS=['fusil','jorge','clasico'];
+const LOAD={ch:'jorge',wp:'fusil'};
+try{const s=JSON.parse(localStorage.getItem('d7load')||'{}');if(s.ch==='parche')LOAD.ch='parche';if(WEAPONS.includes(s.wp))LOAD.wp=s.wp;}catch(e){}
+const chD=()=>LOAD.ch==='parche'&&PARCHE.ready?PARCHE:JORGE;
 const ACTS=['Jump','Vault','HighVault'];
 // muro de cada clip según el visor del modelo: distancia del inicio al centro del muro y altura de diseño
 const VAULT={Vault:{c:.96,hd:.70},HighVault:{c:1.25,hd:1.06}};
@@ -1389,7 +1556,7 @@ function rotBone(J,name,ax,ay,az,ang){if(!ang)return;const b=J.bones[name];if(!b
 function rigJ(m,D=JORGE){const bones={};let sk=null;m.traverse(o=>{if(o.isBone)bones[o.name]=o;if(o.isSkinnedMesh&&!sk)sk=o.skeleton;});
   const mixer=new THREE.AnimationMixer(m),act={};
   for(const k in D.clips){const a=mixer.clipAction(D.clips[k]);if(!(D.info[k]||{}).loop){a.setLoop(THREE.LoopOnce,1);a.clampWhenFinished=true;}act[k]=a;}
-  return {m,mixer,act,bones,sk,cur:null,curN:'',rootQ:new THREE.Quaternion()};}
+  return {m,D,mixer,act,bones,sk,cur:null,curN:'',rootQ:new THREE.Quaternion()};}
 function jPlay(J,n,ts=1,fade=.25,force=false){const a=J.act[n];if(!a)return;a.setEffectiveTimeScale(ts);if(J.cur===a&&!force)return;
   const prev=J.cur;a.reset().setEffectiveWeight(1).play();
   if(prev&&prev!==a){if(fade>0)prev.crossFadeTo(a,fade,false);else prev.stop();}
@@ -1403,8 +1570,8 @@ function charSrc(D,gl){const js=gl.parser.json;
   gl.scene.traverse(o=>{if(o.isSkinnedMesh){o.castShadow=true;o.receiveShadow=true;o.geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,.8,-.25),1.7);}});
   D.src=gl.scene;D.clips=Object.fromEntries(gl.animations.map(c=>[c.name,c]));
   D.info=Object.fromEntries((js.animations||[]).map(a=>[a.name,a.extras||{}]));}
-const attachAll=()=>{for(const e of enemies)e.attachModel();for(const r of MP.remotes.values())r.attachModel();};
-if(THREE.GLTFLoader&&THREE.SkeletonUtils)new THREE.GLTFLoader().load('assets/parche.glb',gl=>{charSrc(PARCHE,gl);PARCHE.ready=true;attachAll();},
+const attachAll=()=>{for(const e of enemies)e.attachModel();for(const r of MP.remotes.values()){r.attachModel();r.swapModel();}};
+if(THREE.GLTFLoader&&THREE.SkeletonUtils)new THREE.GLTFLoader().load('assets/parche.glb',gl=>{charSrc(PARCHE,gl);PARCHE.ready=true;attachAll();fpSync();},
   undefined,err=>{console.warn('modelo de Parche',err);PARCHE.failed=true;attachAll();});
 else PARCHE.failed=true;
 if(THREE.GLTFLoader&&THREE.SkeletonUtils)new THREE.GLTFLoader().load('assets/jorge.glb',gl=>{
@@ -1427,22 +1594,37 @@ if(THREE.GLTFLoader&&THREE.SkeletonUtils)new THREE.GLTFLoader().load('assets/jor
 // Al saltar un muro y al morir, la cámara sigue a la del modelo.
 const FP={B:null,V:null,w:0,cur:'',jump:false,ads:new THREE.Matrix4(),dp:-.07,scope:-1};
 const _fm=new THREE.Matrix4(),_fm2=new THREE.Matrix4(),_fm3=new THREE.Matrix4(),_fm4=new THREE.Matrix4(),_fp=new THREE.Vector3(),_fp2=new THREE.Vector3(),_fq=new THREE.Quaternion(),_fq2=new THREE.Quaternion(),_fs=new THREE.Vector3(),_one=new THREE.Vector3(1,1,1),_fe=new THREE.Euler();
-function makeFP(){if(FP.B)return;
-  const b=THREE.SkeletonUtils.clone(JORGE.src);
-  b.traverse(o=>{if(['Rostro','Rizos','Mangas','Manos','Reloj','Utileria_Malla','Utileria_Luz','FX_Sangre'].includes(o.name))o.visible=false;});
-  FP.B=rigJ(b);for(const n of['Cuello','Cabeza'])if(FP.B.bones[n])FP.B.bones[n].scale.setScalar(.001);scene.add(b);
-  const v=THREE.SkeletonUtils.clone(JORGE.src);
-  v.traverse(o=>{if(o.isMesh){o.visible=['Mangas','Manos','Reloj','Utileria_Malla','Utileria_Luz'].includes(o.name);o.castShadow=o.receiveShadow=false;o.frustumCulled=false;}});
-  v.matrixAutoUpdate=false;FP.V=rigJ(v);gunScene.add(v);
-  // el arma procedural se oculta; la boca del cañón y el fogonazo pasan al fusil de Jorge
-  G.root.traverse(o=>{if(o.isMesh)o.visible=false;});
-  G.muzzle=new THREE.Object3D();G.muzzle.position.copy(JORGE.muzzle);FP.V.bones.Utileria.add(G.muzzle);
-  G.flash.parent.remove(G.flash);G.flash.position.set(0,.06,0);G.muzzle.add(G.flash);
+// brazos de la vista subjetiva: Jorge lleva reloj y Parche uñas; el resto del cuerpo se ve al mirar abajo
+const FP_ARMS=['Mangas','Manos','Reloj','Unas','Utileria_Malla','Utileria_Luz'];
+function makeFP(){if(FP.B||!JORGE.ready)return;const D=chD();FP.D=D;
+  const b=THREE.SkeletonUtils.clone(D.src);
+  b.traverse(o=>{if(['Rostro','Rizos','FX_Sangre',...FP_ARMS].includes(o.name))o.visible=false;});
+  FP.B=rigJ(b,D);for(const n of['Cuello','Cabeza'])if(FP.B.bones[n])FP.B.bones[n].scale.setScalar(.001);scene.add(b);
+  const v=THREE.SkeletonUtils.clone(D.src);
+  v.traverse(o=>{if(o.isMesh){o.visible=FP_ARMS.includes(o.name);o.castShadow=o.receiveShadow=false;o.frustumCulled=false;}});
+  v.matrixAutoUpdate=false;FP.V=rigJ(v,D);gunScene.add(v);
+  // boca del cañón en el hueso del arma; applyWeapon decide qué arma se ve y de dónde salen el fogonazo y los disparos
+  FP.muz=new THREE.Object3D();FP.V.bones.Utileria.add(FP.muz);FP.rifle=null;
   // apuntar: eje de la mira (+Y del hueso, arriba en la diagonal x+z) sobre el eje de la cámara, con su ocular a 10 cm
   const s2=Math.SQRT1_2,R=new THREE.Matrix4().makeBasis(new THREE.Vector3(0,0,-1),new THREE.Vector3(0,1,0),new THREE.Vector3(1,0,0))
     .multiply(new THREE.Matrix4().makeBasis(new THREE.Vector3(0,1,0),new THREE.Vector3(s2,0,s2),new THREE.Vector3(s2,0,-s2)).transpose());
   FP.ads.copy(R).setPosition(new THREE.Vector3(0,0,-.1).sub(new THREE.Vector3(.056,-.07,.056).applyMatrix4(R)));
-  fpPlay('Idle');RIFLE.p.then(fitRifle).catch(e=>console.warn('fusil.glb',e));}
+  fpPlay(FP.cur||'Idle',1,0,true);applyWeapon();RIFLE.p.then(fitRifle).catch(e=>console.warn('fusil.glb',e));}
+// cambio de personaje: se rehacen los dos clones (no a mitad de un salto de muro ni al morir; se reintenta en updFP)
+function fpSync(){if(!FP.B||FP.D===chD()||P.vault||P.dead)return;
+  for(const J of[FP.B,FP.V]){J.mixer.stopAllAction();if(J.m.parent)J.m.parent.remove(J.m);}
+  FP.B=FP.V=FP.rifle=null;makeFP();}
+// arma elegida en la vista subjetiva
+function applyWeapon(){const w=LOAD.wp,cl=w==='clasico'||!FP.V;FP.classic=cl;
+  G.root.traverse(o=>{if(o.isMesh)o.visible=cl;});G.root.visible=true;
+  if(!FP.V)return;
+  const fu=w==='fusil'&&!!FP.rifle;// mientras carga fusil.glb se ve el fusil del modelo
+  FP.V.m.traverse(o=>{if(o.name==='Utileria_Malla'||o.name==='Utileria_Luz')o.visible=!cl&&!fu;});
+  if(FP.rifle)FP.rifle.visible=fu;
+  FP.holo=fu;FP.muz.position.copy(fu?RIFLE.muz:JORGE.muzzle);G.muzzle=cl?G.muzP:FP.muz;
+  if(G.flash.parent)G.flash.parent.remove(G.flash);
+  if(cl){G.flash.position.copy(G.flashP);G.root.add(G.flash);}else{G.flash.position.set(0,.06,0);FP.muz.add(G.flash);}
+  FP.scope=-1;}
 // ---------- fusil de la vista subjetiva (assets/fusil.glb, hecho por tools/fusil.py) ----------
 // Fusil moderno con guardamanos M-LOK, supresor y mira holográfica. Va en el hueso del accesorio de Jorge (en lugar del
 // fusil del modelo): x del modelo -> +Y del hueso, y -> (1,0,1)/√2, z -> (1,0,-1)/√2. Polímero y aluminio con desgaste
@@ -1470,23 +1652,46 @@ const RIFLE_M={f_polimero:wearMat({color:0x7a6448,roughness:.72,metalness:0},fal
         float v=max(max(ring,dt),tk);if(v<.01)discard;gl_FragColor=vec4(vec3(1.,.07,.04)*v*uI,v);}`})};
 const _ri=new THREE.Matrix4();
 // fusil.glb se carga una vez; sus piezas (geometría en el espacio del modelo) las comparten todos los personajes
-const RIFLE={parts:null,p:null};
+const RIFLE={parts:null,p:null,muz:new THREE.Vector3(0,.672,0)};
 RIFLE.p=loadGLB('fusil').then(src=>{src.updateMatrixWorld(true);const parts=[];
   src.traverse(o=>{if(!o.isMesh)return;const n=o.name.replace(/^fusil__/,'').replace(/\.\d+$/,'');if(RIFLE_M[n])parts.push({n,geo:o.geometry.clone().applyMatrix4(o.matrixWorld)});});
-  RIFLE.parts=parts;for(const e of enemies)rifleOn(e);for(const r of MP.remotes.values())rifleOn(r);return src;});
+  RIFLE.parts=parts;for(const e of enemies)weapon3(e);for(const r of MP.remotes.values())weapon3(r);return src;});
 RIFLE.p.catch(e=>console.warn('fusil.glb',e));
 // copias de los materiales para el mundo (con niebla): compartirlos con la escena del arma cambiaría de programa en cada fotograma
 const RIFLE_W={};
 function rifleWM(n){if(!RIFLE_W[n]){const m=RIFLE_M[n],c=m.clone();if(m.onBeforeCompile)c.onBeforeCompile=m.onBeforeCompile;RIFLE_W[n]=c;}return RIFLE_W[n];}
-// el mismo fusil en el hueso Utileria de Jorge y de Parche (sustituye al fusil del modelo); sin retículo, que solo se ve al apuntar
-function rifleOn(e){const J=e.J;if(!J||J.rifle||!RIFLE.parts||!J.bones.Utileria)return;
-  const g=new THREE.Group(),s2=Math.SQRT1_2;g.matrixAutoUpdate=false;
+// arma de un personaje en tercera persona, en el hueso Utileria de Jorge o de Parche: e.wp es 'fusil' (bots), o la que eligió
+// el jugador remoto. 'jorge' es el fusil del propio modelo; las otras dos sustituyen a ese fusil (sin retículo ni guantes)
+function weapon3(e){const J=e.J;if(!J||!J.bones.Utileria)return;const w=e.wp||'fusil';
+  if(J.rifle){if(J.rifle.userData.w===w)return;J.rifle.parent.remove(J.rifle);J.rifle=null;}
+  const g=w==='fusil'&&RIFLE.parts?rifle3():w==='clasico'?classic3():null;
+  if(g){g.userData.w=w;J.bones.Utileria.add(g);J.rifle=g;}
+  J.m.traverse(o=>{if(o.name==='Utileria_Malla'||o.name==='Utileria_Luz')o.visible=!g;});
+  e.muz.position.copy(!g?JORGE.muzzle:w==='fusil'?RIFLE.muz:CLASSIC.muz);}
+function rifle3(){const g=new THREE.Group(),s2=Math.SQRT1_2;g.matrixAutoUpdate=false;
   g.matrix.makeBasis(new THREE.Vector3(0,1,0),new THREE.Vector3(s2,0,s2),new THREE.Vector3(s2,0,-s2));
   for(const p of RIFLE.parts){if(p.n==='f_reticulo')continue;const me=new THREE.Mesh(p.geo,rifleWM(p.n));me.castShadow=p.n!=='f_vidrio';g.add(me);}
-  J.bones.Utileria.add(g);J.rifle=g;
-  J.m.traverse(o=>{if(o.name==='Utileria_Malla'||o.name==='Utileria_Luz')o.visible=false;});
-  e.muz.position.set(0,.672,0);}
-function fitRifle(src){if(!FP.V)return;const bone=FP.V.bones.Utileria;if(!bone)return;
+  return g;}
+// fusil clásico en las manos de un personaje: las piezas del arma procedural (sin guantes ni mangas) en el espacio del arma
+// (-Z delante, +Y arriba) pasan al del hueso como fusil.glb (delante -> +Y, arriba -> (1,0,1)/√2). El arma de la vista
+// subjetiva mide 1,38 m: se escala al largo de fusil.glb (0,92 m, de la cantonera en -0,252 a la boca en 0,668) y se
+// alinean culata y cañón
+const CLASSIC={parts:null,M:new THREE.Matrix4(),muz:new THREE.Vector3(),butt:-.252,len:.92};
+function classic3(){if(!CLASSIC.parts){const s2=Math.SQRT1_2,inv=new THREE.Matrix4(),mats=new Map(),my=G.mag.position.y,mv=G.mag.visible;
+    G.mag.position.y=-.03;G.mag.visible=true;G.root.updateMatrixWorld(true);inv.copy(G.root.matrixWorld).invert();
+    CLASSIC.parts=[];G.root.traverse(o=>{if(!o.isMesh||o.userData.hand)return;
+      let m=mats.get(o.material);if(!m){m=o.material.clone();mats.set(o.material,m);}
+      CLASSIC.parts.push({geo:o.geometry,mat:m,m:new THREE.Matrix4().multiplyMatrices(inv,o.matrixWorld)});});
+    G.mag.position.y=my;G.mag.visible=mv;G.root.updateMatrixWorld(true);
+    const bb=new THREE.Box3();for(const p of CLASSIC.parts){if(!p.geo.boundingBox)p.geo.computeBoundingBox();bb.union(p.geo.boundingBox.clone().applyMatrix4(p.m));}
+    const k=CLASSIC.len/(bb.max.z-bb.min.z),by=G.muzP.position.y;
+    CLASSIC.M.makeBasis(new THREE.Vector3(s2,0,-s2),new THREE.Vector3(s2,0,s2),new THREE.Vector3(0,-1,0)).multiply(new THREE.Matrix4().makeScale(k,k,k));
+    CLASSIC.M.setPosition(new THREE.Vector3(0,CLASSIC.butt,0).sub(new THREE.Vector3(0,by,bb.max.z).applyMatrix4(CLASSIC.M)));
+    CLASSIC.muz.copy(G.muzP.position).applyMatrix4(CLASSIC.M);}
+  const g=new THREE.Group();g.matrixAutoUpdate=false;g.matrix.copy(CLASSIC.M);
+  for(const p of CLASSIC.parts){const me=new THREE.Mesh(p.geo,p.mat);me.matrixAutoUpdate=false;me.matrix.copy(p.m);me.castShadow=true;g.add(me);}
+  return g;}
+function fitRifle(src){if(!FP.V||FP.rifle)return;const bone=FP.V.bones.Utileria;if(!bone)return;
   const g=new THREE.Group(),s2=Math.SQRT1_2;g.matrixAutoUpdate=false;
   g.matrix.makeBasis(new THREE.Vector3(0,1,0),new THREE.Vector3(s2,0,s2),new THREE.Vector3(s2,0,-s2));
   src.updateMatrixWorld(true);
@@ -1494,11 +1699,9 @@ function fitRifle(src){if(!FP.V)return;const bone=FP.V.bones.Utileria;if(!bone)r
     const me=new THREE.Mesh(o.geometry.clone().applyMatrix4(o.matrixWorld),m);me.frustumCulled=false;me.renderOrder=n==='f_reticulo'?3:n==='f_vidrio'?2:0;
     if(n==='f_reticulo')me.onBeforeRender=(r,sc,cam)=>{_ri.copy(me.matrixWorld).invert();m.uniforms.uEye.value.setFromMatrixPosition(cam.matrixWorld).applyMatrix4(_ri);};
     g.add(me);});
-  bone.add(g);FP.rifle=g;FP.holo=true;
-  FP.V.m.traverse(o=>{if(o.name==='Utileria_Malla'||o.name==='Utileria_Luz')o.visible=false;
-    if(o.isMesh&&o.name==='Manos'){const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(mm=>{mm.roughness=.62;mm.envMap=ENV;mm.envMapIntensity=.35;mm.needsUpdate=true;});}});
-  // la boca del supresor (el fogonazo y los disparos salen de ahí)
-  if(G.muzzle)G.muzzle.position.set(0,.672,0);}
+  bone.add(g);FP.rifle=g;
+  FP.V.m.traverse(o=>{if(o.isMesh&&o.name==='Manos'){const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(mm=>{mm.roughness=.62;mm.envMap=ENV;mm.envMapIntensity=.35;mm.needsUpdate=true;});}});
+  applyWeapon();}
 function fpPlay(n,ts=1,fade=.2,force=false){if(!FP.B)return;for(const J of[FP.B,FP.V])jPlay(J,n,ts,fade,force);FP.cur=n;}
 // acción del jugador local: se anima en los dos clones y se publica para los demás jugadores
 function fpAct(n,ts=1){P.actC++;P.actN=n;if(n==='Jump')FP.jump=true;if(!FP.B)return;
@@ -1544,7 +1747,7 @@ function vaultStep(dt){const V=P.vault,dist=JORGE.info[V.n].distance||[];V.t=Mat
   P.pos.set(V.x0+V.fx*d,V.y0+(V.h-V.hd)*e+(V.y2-V.y0)*kl*kl*(3-2*kl),V.z0+V.fz*d);
   P.vel.set(0,0,0);P.vy=0;P.ground=true;
   if(V.t>=V.dur){P.vault=null;P.pos.y=V.y2;collide(P.pos,.34,1.8);P.vel.set(V.fx*1.2,0,V.fz*1.2);SND.land(.15);}}
-function updFP(dt){const B=FP.B,V=FP.V;if(!B)return;
+function updFP(dt){if(FP.B&&FP.D!==chD())fpSync();const B=FP.B,V=FP.V;if(!B)return;if(FP.classic)G.root.visible=FP.w<.5;
   const [n,ts]=fpPick();if(n!==FP.cur)fpPlay(n,ts,n==='Death'?.08:.22);else for(const J of[B,V])J.cur.setEffectiveTimeScale(ts);
   B.mixer.update(dt);V.mixer.update(dt);
   // cuerpo: detrás de la cámara para no verse por dentro; al saltar un muro o morir, la cámara pasa a la del modelo
@@ -1581,7 +1784,7 @@ function updFP(dt){const B=FP.B,V=FP.V;if(!B)return;
   _fm3.makeTranslation(-_fp.x,-_fp.y,-_fp.z);_fm4.multiply(_fm3);_fm3.makeTranslation(_fp.x+G.o.x*k,_fp.y+G.o.y*k,_fp.z+G.o.z*k);_fm4.premultiply(_fm3);
   V.m.matrix.multiplyMatrices(_fm4,_fm2);V.m.matrixWorldNeedsUpdate=true;
   // vista de la mira
-  const so=FP.holo?0:clamp((P.ads-.84)/.14,0,1);if(so!==FP.scope){FP.scope=so;$('scope').style.opacity=so;V.m.visible=so<.98;}}
+  const so=FP.holo||FP.classic?0:clamp((P.ads-.84)/.14,0,1);if(so!==FP.scope){FP.scope=so;$('scope').style.opacity=so;V.m.visible=so<.98&&!FP.classic;}}
 
 // ---------- multijugador (hasta 5): sala en tiempo real de la plataforma ----------
 // Cada jugador publica su estado en "presence". El anfitrión (el identificador más bajo) mueve los bots y los publica;
@@ -1610,7 +1813,11 @@ function mpTick(dt){
   let hostP=null;const seen=new Set();
   for(const p of act){if(p.isMe&&p.sameTab)continue;const pl=p.presence.pl;seen.add(p.peer);if(p.peer===hid)hostP=p;
     let r=MP.remotes.get(p.peer);
-    if(!r){r=new Enemy(+pl.x||0,+pl.z||0);r.remote={peer:p.peer};r.kind=[...String(p.peer)].reduce((h,c)=>h+c.charCodeAt(0),0)%2;r.name=clean(pl.n);r.p.y=+pl.y||0;r.attachModel();addTag(r,r.name);MP.remotes.set(p.peer,r);note(`${r.name} entró en la partida`);}
+    // personaje y arma que eligió (versiones anteriores no los publican: personaje según su id y fusil)
+    const ck=pl.ch===undefined?[...String(p.peer)].reduce((h,c)=>h+c.charCodeAt(0),0)%2:(pl.ch?1:0),wq=WEAPONS.includes(pl.wp)?pl.wp:'fusil';
+    if(r&&r.kind!==ck){r.kind=ck;r.swapModel();}
+    if(r&&r.wp!==wq){r.wp=wq;weapon3(r);}
+    if(!r){r=new Enemy(+pl.x||0,+pl.z||0);r.remote={peer:p.peer};r.kind=ck;r.wp=wq;r.name=clean(pl.n);r.p.y=+pl.y||0;r.attachModel();addTag(r,r.name);MP.remotes.set(p.peer,r);note(`${r.name} entró en la partida`);}
     r.puppetRemote(dt,pl);
     const hl=p.presence.hits;if(Array.isArray(hl)){let last=MP.seen[p.peer]||0;
       for(const h of hl){if(!h||typeof h.i!=='number'||h.i<=last)continue;last=Math.max(last,h.i);const d=clamp(+h.d||0,0,120);
@@ -1621,7 +1828,7 @@ function mpTick(dt){
   if(MP.host)for(const e of enemies)e.update(dt);
   else{const B=hostP&&Array.isArray(hostP.presence.b)?hostP.presence.b:[];enemies.forEach((e,i)=>e.puppet(dt,Array.isArray(B[i])?B[i]:null));}
   const r1=v=>Math.round(v*10)/10,r2=v=>Math.round(v*100)/100;
-  const pres={pl:{n:MP.name,x:r1(P.pos.x),y:r1(P.pos.y),z:r1(P.pos.z),ya:r2(wrapA(P.yaw)),pi:r2(P.pitch),sp:r1(Math.hypot(P.vel.x,P.vel.z)),cr:r2(P.crouch),hp:Math.max(0,Math.ceil(P.hp)),d:P.dead?1:0,kb:MP.killer||0,sh:MP.shots%1000,hv:weight()>OVER?1:0,ac:P.actC,an:P.actN},hits:MP.hits,
+  const pres={pl:{n:MP.name,x:r1(P.pos.x),y:r1(P.pos.y),z:r1(P.pos.z),ya:r2(wrapA(P.yaw)),pi:r2(P.pitch),sp:r1(Math.hypot(P.vel.x,P.vel.z)),cr:r2(P.crouch),hp:Math.max(0,Math.ceil(P.hp)),d:P.dead?1:0,kb:MP.killer||0,sh:MP.shots%1000,hv:weight()>OVER?1:0,ac:P.actC,an:P.actN,ch:LOAD.ch==='parche'?1:0,wp:LOAD.wp},hits:MP.hits,
     b:MP.host?enemies.map(e=>[Math.round(e.p.x*10),Math.round(e.p.z*10),Math.round(e.p.y*10),Math.round(wrapA(e.yaw)*100),Math.round((e.lastSp||0)*10),(e.dead?1:0)|(e.st==='combat'&&e.can?2:0)|(e.rel>0?4:0)|(e.lootT>0?8:0)|(e.hp<35?16:0),(e.shots||0)%1000,e.dead?(e.killer||0):0]):null};
   MP.room.presence(pres).catch(()=>{});
   mpStatus();}
@@ -1677,6 +1884,11 @@ $('join').addEventListener('click',()=>{const c=cleanCode($('code').value);if(c)
 $('copy').addEventListener('click',()=>{const u=location.origin+location.pathname+'?sala='+NET.code;
   const show=()=>{$('mpst').textContent='Enlace: '+u;};if(navigator.clipboard)navigator.clipboard.writeText(u).then(()=>{$('mpst').textContent='Enlace copiado: '+u;},show);else show();});
 try{const n=localStorage.getItem('d7nick');if(n)$('nick').value=n;}catch(e){}
+// personaje y arma: se aplican al momento (también en pausa) y se recuerdan
+$('pch').value=LOAD.ch;$('pwp').value=LOAD.wp;
+const saveLoad=()=>{try{localStorage.setItem('d7load',JSON.stringify(LOAD));}catch(e){}};
+$('pch').addEventListener('change',()=>{LOAD.ch=$('pch').value;saveLoad();fpSync();});
+$('pwp').addEventListener('change',()=>{LOAD.wp=$('pwp').value;saveLoad();applyWeapon();});
 $('gfx').value=QN;$('gfx').addEventListener('change',()=>{try{localStorage.setItem('d7gfx',$('gfx').value);}catch(e){}location.reload();});
 {const q=cleanCode(new URLSearchParams(location.search).get('sala'));if(q){$('code').value=q;netStart(false,q);}else $('mpst').textContent='Juega solo, crea una partida online o únete con un código.';}
 
@@ -2007,7 +2219,7 @@ document.addEventListener('pointerlockchange',()=>{
 function showMenu(kick,title,lead,btn,res){menu.style.display='grid';$('kick').textContent=kick;$('ttl').textContent=title;$('lead').textContent=lead;$('go').textContent=btn;
   const r=$('res');r.textContent='';r.style.display=res?'grid':'none';if(res)for(const [v,l] of res){const d=document.createElement('div');const b=document.createElement('b');b.textContent=v;const s=document.createElement('span');s.textContent=l;d.append(b,s);r.appendChild(d);}}
 function results(){const m=Math.floor(P.tTime/60),s=Math.floor(P.tTime%60);return [[fmt(lootValue())+' cr','Valor del botín'],[String(P.kills),'Enemigos abatidos'],[`${m}:${String(s).padStart(2,'0')}`,'Tiempo en incursión']];}
-function die(){if(P.dead)return;P.dead=true;P.hp=0;state='dead';P.vault=null;P.adsOn=false;P.ads=0;P.firing=false;fpAct('Death');setTimeout(()=>{document.exitPointerLock&&document.exitPointerLock();$('hud').hidden=true;showMenu('Estado: muerto en combate','Has caído en el Distrito 7','Todo lo que llevabas se queda en las ruinas. Vuelve a entrar con otra estrategia: muévete agachado, asómate en las esquinas y no cargues más de lo que puedes llevar.','Reintentar',results());},1800);}
+function die(){if(P.dead)return;P.dead=true;P.hp=0;state='dead';SND.death(0,0,LOAD.ch==='parche');P.vault=null;P.adsOn=false;P.ads=0;P.firing=false;fpAct('Death');setTimeout(()=>{document.exitPointerLock&&document.exitPointerLock();$('hud').hidden=true;showMenu('Estado: muerto en combate','Has caído en el Distrito 7','Todo lo que llevabas se queda en las ruinas. Vuelve a entrar con otra estrategia: muévete agachado, asómate en las esquinas y no cargues más de lo que puedes llevar.','Reintentar',results());},1800);}
 function win(){state='won';document.exitPointerLock&&document.exitPointerLock();$('hud').hidden=true;
   showMenu('Estado: sobreviviste','Extracción completada','Saliste por el '+EXT.name+' con todo lo que cargabas.','Nueva incursión',results());}
 
