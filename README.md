@@ -48,6 +48,7 @@ Todo el juego está en un solo `index.html` con JavaScript sin compilar, sobre *
 | --- | --- |
 | `index.html` | El juego completo: escena, lógica, interfaz y red. |
 | `assets/jorge.glb` | Modelo de los personajes (Jorge) en glTF 2.0: cuerpo, cara con gestos, pelo, brazos para la primera persona, fusil, sangre, esqueleto de 33 huesos, cámara subjetiva y 9 clips (Idle, Hold, Walk, Run, HeavyWalk, Jump, Vault, Death y HighVault). |
+| `assets/parche.glb` | Segundo personaje (Parche, V7): mismo esqueleto de 33 huesos y los mismos 9 clips que Jorge, con su propia malla, ropa y cara. La mitad de los enemigos lo usa. |
 | `assets/city.glb` | La ciudad completa hecha en Blender: geometría en trozos de 65 m con su nivel de detalle, texturas con mapas de normales y máscaras de luz de ventanas (comprimida con Draco). |
 | `assets/city.js` | Datos de juego de la ciudad, generados con ella: cajas de colisión, casas, cajas de botín, árboles, cráteres, charcos, cables, fuegos y las ~500 luces de la ciudad (farolas, letreros, semáforos, balizas). |
 | `assets/metro.glb`, `arboles.glb`, `montanas.glb` | Vagones del metro, árboles (palmas, guayacanes, cipreses) y montañas del valle. |
@@ -115,7 +116,7 @@ Las casas transitables tienen paredes de 30 cm con cara exterior e interior, pue
 
 ### Personajes y animación
 
-- Todos los personajes son Jorge (`assets/jorge.glb`), con un `AnimationMixer` por personaje. Los clips se eligen y aceleran según la velocidad para que los pies no patinen:
+- El jugador es Jorge (`assets/jorge.glb`). Los enemigos alternan entre Jorge y Parche (`assets/parche.glb`), y cada jugador remoto recibe uno de los dos según su id. Todos llevan el fusil de `assets/fusil.glb` en el hueso `Utileria` y un `AnimationMixer` por personaje. El casco se ajusta a la cabeza de cada modelo. Si Parche no carga, esos enemigos usan a Jorge. Los clips se eligen y aceleran según la velocidad para que los pies no patinen:
   - **Idle** en reposo y **Hold** (fusil en alto) cuando apunta; **Walk** y **Run** según la velocidad.
   - **HeavyWalk**: jugadores con sobrepeso y bots malheridos.
   - **Jump** al saltar. La física hace el salto y se descuenta la subida de la pelvis del clip para no saltar dos veces.
