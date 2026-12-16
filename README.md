@@ -117,6 +117,17 @@ Las casas transitables tienen paredes de 30 cm con cara exterior e interior, pue
 ### Física y colisiones
 
 - **Colisiones:** cajas alineadas con los ejes en una rejilla espacial de 8 m. El jugador es un cilindro que se separa de cada caja por el punto más cercano y sube escalones de hasta 45 cm.
+- **Inercia según la carga:** la inercia crece de forma continua con el peso total, de 15 kg al máximo, y no solo a partir del sobrepeso. Con más carga se tarda más en arrancar, en frenar y en cambiar de sentido (A-D o adelante-atrás), y el sprint alcanza más tarde su velocidad. Al correr, el giro tiene un tope (unos 140°/s ligero y 120°/s cargado) y el movimiento de ratón que sobra se pierde. Asomarse también es más lento con peso. En el aire apenas se puede corregir la trayectoria y el aterrizaje frena. Con sobrepeso crítico no se puede correr y andar gasta resistencia. Medido a 60 fps:
+
+  | | 20 kg | 42 kg (sobrepeso) | 62 kg (crítico) |
+  | --- | --- | --- | --- |
+  | Velocidad al andar / correr | 3,1 / 5,8 m/s | 2,6 / 4,3 m/s | 1,5 m/s (sin sprint) |
+  | Arrancar (90 % al andar) | 0,43 s | 0,60 s | 0,57 s |
+  | Frenar andando | 0,57 m | 0,68 m | 0,31 m |
+  | Frenar desde el sprint | 2,3 m | 2,1 m | — |
+  | Sprint hasta el 90 % | 0,80 s | 1,05 s | — |
+  | Cambio A → D | 0,73 s | 1,08 s | 1,05 s |
+  | Sprint hasta agotarse | 12 s | 8,5 s | — |
 - **Movimiento por subpasos:** el desplazamiento se divide en pasos de 10 cm para no atravesar paredes delgadas aunque baje la tasa de fotogramas.
 - **Disparos:** rayos contra las cajas de colisión y contra las zonas de impacto de cada personaje (cuerpo y cabeza). El daño depende de la zona y del blindaje.
 

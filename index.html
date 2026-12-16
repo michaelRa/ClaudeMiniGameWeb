@@ -1187,8 +1187,12 @@ function toggleMap(){mapOpen=!mapOpen;if(mapOpen&&!mapStatic)mapStatic=buildMap(
 
 // ---------- movimiento del jugador ----------
 const _v=new THREE.Vector3(),_q=new THREE.Quaternion(),_o=new THREE.Vector3();
+// Movimiento al estilo de los shooters tácticos de extracción: la inercia depende de la carga total (I, de 0 a 1 entre
+// 15 kg y el máximo), no solo del sobrepeso. Con más peso se tarda más en arrancar, en frenar y en cambiar de sentido,
+// el sprint tarda más en alcanzar su velocidad y en carrera el giro está limitado.
+const inertia=()=>clamp((weight()-15)/(MAXW-15),0,1);
 function updPlayer(dt){
-  const w=weight(),wf=wfac(),cr=crit();
+  const w=weight(),wf=wfac(),cr=crit(),I=inertia();
   // postura
   if(K.ShiftLeft&&P.crouchT&&(K.KeyW))P.crouchT=0;
   P.crouch=approach(P.crouch,P.crouchT,dt/(.38*(1+wf*.4)));
@@ -1196,28 +1200,32 @@ function updPlayer(dt){
   if(K.ShiftLeft&&iz>0&&P.adsOn)P.adsOn=false;
   if(P.sta<=0)P.exh=true;if(P.exh&&P.sta>30)P.exh=false;
   const wantSprint=K.ShiftLeft&&iz>0&&P.ground&&P.crouch<.3&&!P.exh&&w<CRIT&&P.heal<=0&&P.rel<=0&&!P.adsOn;
-  P.sprint=approach(P.sprint,wantSprint?1:0,dt*(wantSprint?1.5*(1-.45*wf):3.2));
+  P.sprint=approach(P.sprint,wantSprint?1:0,dt*(wantSprint?1/(.9+1.1*I):3.2));
   if(P.vault)P.adsOn=false;
   const adsWant=P.adsOn&&P.heal<=0&&P.rel<=0&&P.sprint<.4;
   P.ads=approach(P.ads,adsWant?1:0,dt/(.28*(1+wf*.5)*(P.arm<5?1.6:1)));
   // asomarse
   let lt=(K.KeyE?1:0)-(K.KeyQ?1:0);if(P.sprint>.2)lt=0;
   if(lt){const c=Math.cos(P.yaw),s=Math.sin(P.yaw),ey=P.pos.y+lerp(1.62,1.02,P.crouch);let k=1;while(k>0&&pointInside(P.pos.x+c*lt*k*.42,ey,P.pos.z-s*lt*k*.42,.18))k-=.25;lt*=Math.max(0,k);}
-  P.lean=approach(P.lean,lt,dt*3.2);
-  // mirada directa: sin peso ni tope de giro al correr
-  P.yaw=P.tYaw;P.pitch=P.tPitch;
+  P.lean=approach(P.lean,lt,dt*3.2*(1-.4*I));
+  // mirada directa; al correr el giro tiene un tope (menor con más peso) y el movimiento de ratón que sobra se pierde
+  if(P.sprint>.05){const mx=lerp(14,2.6-1.2*I,P.sprint)*dt,d=wrapA(P.tYaw-P.yaw);if(Math.abs(d)>mx){P.yaw+=Math.sign(d)*mx;P.tYaw=P.yaw;}else P.yaw=P.tYaw;}
+  else P.yaw=P.tYaw;
+  P.pitch=P.tPitch;
   // velocidad objetivo
   let speed=lerp(3.1*LV[P.lvl],5.8*(1-.25*wf),P.sprint);
   speed*=lerp(1,.48,P.crouch)*lerp(1,.62,P.ads)*(1-.35*wf)*(1-.72*cr);
-  if(iz<0)speed*=.78;else if(ix&&!iz)speed*=.88;
+  if(iz<0)speed*=.7;else if(ix&&!iz)speed*=.85;
   if(P.heal>0)speed*=.55;if(P.rel>0)speed*=.85;if(P.hp<30)speed*=.85;
   const len=Math.hypot(ix,iz)||1,lx=ix/len,lz=-iz/len,cy=Math.cos(P.yaw),sy=Math.sin(P.yaw);
   const tvx=moving?(lx*cy+lz*sy)*speed:0,tvz=moving?(-lx*sy+lz*cy)*speed:0;
   // inercia: aceleración y frenado limitados
   P.pv.copy(P.vel);
   let dvx=tvx-P.vel.x,dvz=tvz-P.vel.z;const cs=Math.hypot(P.vel.x,P.vel.z),ts=Math.hypot(tvx,tvz);
-  let rate=ts>cs+.05?7.2*(1-.45*wf)*(1-.5*cr):9.5*(1-.35*wf)*lerp(1,.62,P.sprint);
-  if(cs>1&&ts>.1){const dot=(P.vel.x*tvx+P.vel.z*tvz)/(cs*ts);if(dot<.7)rate*=lerp(.5,1,(dot+1)/1.7);}
+  // aceleración y frenado (m/s²) según la carga; frenar desde un sprint lleva más
+  let rate=ts>cs+.05?7.8/(1+2.2*I)*(1-.4*cr):9.5/(1+2.2*I)*lerp(1,.62,P.sprint);
+  // cambiar de sentido (A-D, adelante-atrás) es más lento: hay que vencer el impulso que se lleva
+  if(cs>1&&ts>.1){const dot=(P.vel.x*tvx+P.vel.z*tvz)/(cs*ts);if(dot<.7)rate*=lerp(.6,1,(dot+1)/1.7)*(1-.25*I);}
   if(!P.ground)rate*=.05;
   const dl=Math.hypot(dvx,dvz),md=rate*dt;if(dl>md){dvx*=md/dl;dvz*=md/dl;}
   P.vel.x+=dvx;P.vel.z+=dvz;
@@ -1225,7 +1233,8 @@ function updPlayer(dt){
   const hs=Math.hypot(P.vel.x,P.vel.z);
   if(P.sprint>.5&&hs>2.5){P.sta-=dt*(8.5+9*wf);P.staD=1.3;}
   else{P.staD-=dt;if(P.staD<=0)P.sta+=dt*(hs>.5?4.5:9)*(1-.45*wf)*(P.crouch>.5?1.15:1);}
-  if(w>MAXW*.9&&hs>.5){P.sta-=dt*2;P.staD=1;}
+  // con sobrepeso crítico, andar también gasta resistencia
+  if(cr>0&&hs>.5){P.sta-=dt*(1.5+5*cr);P.staD=1;}
   P.sta=clamp(P.sta,0,100);
   if(P.ads>.5){P.arm-=dt*(3.2+wf);}else P.arm+=dt*11;P.arm=clamp(P.arm,0,100);
   // movimiento + colisiones (al saltar un muro manda la animación: ver vaultStep)
